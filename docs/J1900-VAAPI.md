@@ -3,6 +3,10 @@
 > **Do not enable this yet (2026-11-27).** The full GPU pipeline on a 1080i recording (VA-API
 > decode, `deinterlace_vaapi`, `h264_vaapi`) crashed the kernel's `i915` driver on its first run.
 > See [Benchmarks](#benchmarks). The diff below is a record of the design, not a recommendation.
+>
+> **Update (2026-11-29):** the crash is a known `i915` bug, and a runtime fix is loaded on the NAS.
+> Jellyfin's own hardware transcoding was re-enabled; the transcoder change below was not made.
+> See [the fix plan](J1900-GPU-FIX-PLAN.md) and [`benchmarks.md`](benchmarks.md).
 
 **Yes — with limits.** The camera-streaming tuning did **not** find a working VA-API path; it only noted the iGPU as the only realistic route and left it untested. The working path was found later in the Jellyfin tuning on **2026-11-13**: the Bay Trail iGPU encodes H.264 through the legacy **i965** driver, measured at **1.83× realtime** on a 1080p sample versus **0.43×** for `libx264 -preset veryfast` (about 4× faster). A live check on **2026-11-27** confirmed `vainfo` exposes H.264 decode **and** encode (`VAEntrypointEncSlice`), MPEG-2 decode+encode, VC-1/JPEG decode and VideoProc; `iHD` cannot initialise on this part.
 

@@ -1,9 +1,12 @@
 # J1900 GPU kernel fix plan
 
-**Decision (revised 2026-11-29):** a small runtime fix, `gpu-fix/i915_ebfix.ko`, is built for the
-running kernel and **has not been loaded or tested**. Until it is loaded and proven, keep the GPU
-pipeline disabled. Asking QNAP to backport the upstream fix remains worthwhile. No flash,
-firmware or module change has been made on the NAS.
+**Status (2026-11-29, later):** the runtime fix is **loaded and proven**, deployed in the boot
+path (not yet through a reboot), and Jellyfin hardware transcoding is **re-enabled**. The module
+now lives in `qnap-driver-builder` as the `i915-ebfix` driver family
+([PR #1](https://github.com/petekaik/qnap-driver-builder/pull/1)), which builds it, deploys it and
+loads it from the boot script. Results are in [`docs/benchmarks.md`](benchmarks.md). Asking QNAP
+to backport the upstream fix remains worthwhile, because a QTS update will make the module refuse
+to load until it is rebuilt.
 
 ## QNAP source and running kernel
 
@@ -28,30 +31,35 @@ This replaces the earlier statements that no usable QNAP source was available.
 
 ## Runtime fix
 
-`gpu-fix/i915_ebfix.c` puts a kprobe after each of the two loads and lowers the loop bound to
-`eb->args->buffer_count`, the number userspace passed in. This matches the upstream fix. It
-checks the surrounding bytes before enabling either probe and refuses any other kernel build.
-`modinfo` parameters `hits` and `clamped` count how often the cleanup ran and how often it was
-corrected. `gpu-fix/build.sh` rebuilds it on the NAS; vermagic is `5.10.60-qnap SMP mod_unload`,
-the same as the DVB modules already loaded there.
+`drivers/i915-ebfix/src/i915_ebfix.c` in `qnap-driver-builder` puts a kprobe after each of the
+two loads and lowers the loop bound to `eb->args->buffer_count`, the number userspace passed in.
+This matches the upstream fix. It checks the surrounding bytes before enabling either probe and
+refuses any other kernel build. Module parameters `hits` and `clamped` count how often the
+cleanup ran and how often it was corrected. Vermagic is `5.10.60-qnap SMP mod_unload`, the same
+as the DVB modules.
 
-Limits: not loaded, so nothing about its runtime behaviour is proven. Loading any module on a
-production NAS can panic it. It does not survive a reboot, and a firmware update needs a fresh
-byte check and probably new offsets.
+What was done on 2026-11-29, in order:
 
-Steps, each needing the owner's approval. Pick a window with no recording due.
+1. Rebooted the NAS (it had run since the oops). Clean boot, no oops, all containers up.
+2. `insmod`: `i915_ebfix: active` and nothing else in `dmesg`.
+3. An Ollama review of the module claimed the first probe bounded the relocation loop and said
+   not to load. Checked against the disassembly: that loop's bound is a separate load at
+   `+0x1ea` into `%rax`; both probed loads lead only to the cleanup loop at `+0x25e`, and every
+   exit from it returns. The finding was rejected. Its nit about non-atomic counters stands
+   (they can undercount, not invent a clamp).
+4. The 27 Nov command completed, but `hits` stayed 0: no real ffmpeg run reached the slow path,
+   even under container memory caps down to 100 MB.
+5. `test/ebfix-trigger.c` forces the path: its relocation page is zapped with `MADV_DONTNEED` by
+   a second thread, so the atomic copy faults again after prefault and the kernel copies the
+   relocations (`have_copy`), and the Gen7 command parser then appends its buffers.
+   40,200 submissions, 137 cleanups, **137 clamped**, no kernel messages. Not run without the
+   module, deliberately.
+6. Built through the real builder: byte-identical (sha256 `5033a028…`). Deployed, then
+   `rmmod` and `scripts/load-modules.sh` reloaded it, as at boot. Not yet through a reboot.
+7. Jellyfin `HardwareAccelerationType` set back to `vaapi` (backup of the software config:
+   `encoding.xml.bak-20261129-software`).
 
-1. Reboot first: the kernel has been running since the oops.
-2. Copy evidence as in step 1 of the plan below, then
-   `insmod <build dir>/i915_ebfix.ko`. Expected: `i915_ebfix: active` in `dmesg`.
-   Gate: any other message or a new warning means `rmmod i915_ebfix` and stop.
-3. Run the bounded ffmpeg command from step 2 of the plan below, inside the Jellyfin container.
-   Then read `/sys/module/i915_ebfix/parameters/{hits,clamped}` and `dmesg`.
-   `clamped` above 0 with no oops is the proof. `hits` at 0 means the slow path was not taken
-   and the run proves nothing either way.
-4. Only after that, consider loading it at boot through the `qnap-driver-builder` boot script.
-
-Rollback: `rmmod i915_ebfix`, or reboot.
+Rollback: set `HardwareAccelerationType` to `none` and restart Jellyfin; `rmmod i915_ebfix`.
 
 ## Evidence and confidence
 
@@ -64,7 +72,7 @@ Verified directly on **2026-11-29**:
 - **Source:** curl downloaded the exact upstream v5.10.60, v5.10.272 and v5.10.273 `i915_gem_execbuffer.c`, the two fix patches, libdrm 2.4.124 `intel_bufmgr_gem.c`, and the 5.10.273 ChangeLog. Files were read/diffed only, never executed or built.
 - **Vendor pages:** the NAS reports model TS-251+. QNAP's [QTS 5.2.11.3683 build 20261114 release note](https://www.qnap.com/en-us/release-notes/qts/5.2.11.3683/20261114) lists the TS-251+; a text search of that page found no mention of i915 or a kernel fix. QNAP's [public GPL index](https://sourceforge.net/projects/qosgpl/files/QNAP%20NAS%20GPL%20Source/) shows QTS 5.2.3 as the newest 5.2.x source folder; no 5.2.9/20260514 or 5.2.11 source was listed when fetched.
 
-Still unverified: QNAP's source for build 5.2.9 itself, whether the bug reproduces on demand, and whether the fix holds under this workload. Those need controlled tests.
+Still unverified: QNAP's source for build 5.2.9 itself, and a reboot with the module in the boot path. The fix was shown to hold on a forced reproduction of the bug path (see Runtime fix); the natural trigger, memory pressure across the whole machine, was not recreated.
 
 ## Root cause
 
