@@ -1,19 +1,70 @@
 # J1900 GPU kernel fix plan
 
-**Decision:** keep the full VA-API pipeline disabled. The trace matches a real i915 invalid-free bug fixed upstream by a one-line change. Prefer a QNAP firmware containing that backport; do not attempt an `i915.ko` swap. No GPU, module, reboot, or firmware operation was performed during this research.
+**Decision (revised 2026-11-29):** a small runtime fix, `gpu-fix/i915_ebfix.ko`, is built for the
+running kernel and **has not been loaded or tested**. Until it is loaded and proven, keep the GPU
+pipeline disabled. Asking QNAP to backport the upstream fix remains worthwhile. No flash,
+firmware or module change has been made on the NAS.
+
+## QNAP source and running kernel
+
+This replaces the earlier statements that no usable QNAP source was available.
+
+- The `qnap-driver-builder` image already holds QNAP's GPL tree for QTS 5.2.3.20250218
+  (published as split `QTS_Kernel_*` archives, which the builder downloads). No archive for
+  5.2.9 was found.
+- Its `i915_gem_execbuffer.c` is byte-identical to upstream v5.10.60
+  (md5 `b728e61da2d968b30076cccd998d00ca`), so it contains the bug. Its TS-X51 config has
+  `DRM_I915=y`, `KPROBES=y`, `KEXEC=y`, and neither `MODVERSIONS` nor `MODULE_SIG`.
+- Stock and patched objects both compile with the QNAP toolchain; the source change is the two
+  lines below.
+- The function in the **running** kernel (read from `/proc/kcore`) closely matches the stock
+  compile: 357 against 360 instructions, 19 differing mnemonic lines. It loads
+  `eb->buffer_count` after the parser has run, at `+0x24d` and again at `+0x42d`, before one
+  shared cleanup loop.
+- The crash address `+0x292` is the return address of that loop's `kvfree()` call. At the crash
+  `%r13` was `0x268`, 11 times the 56-byte entry size: the loop had reached index 10.
+- The parser path on Gen7 appends two VMAs (shadow and secure batch), so the cleanup reads two
+  entries past the ones userspace supplied.
+
+## Runtime fix
+
+`gpu-fix/i915_ebfix.c` puts a kprobe after each of the two loads and lowers the loop bound to
+`eb->args->buffer_count`, the number userspace passed in. This matches the upstream fix. It
+checks the surrounding bytes before enabling either probe and refuses any other kernel build.
+`modinfo` parameters `hits` and `clamped` count how often the cleanup ran and how often it was
+corrected. `gpu-fix/build.sh` rebuilds it on the NAS; vermagic is `5.10.60-qnap SMP mod_unload`,
+the same as the DVB modules already loaded there.
+
+Limits: not loaded, so nothing about its runtime behaviour is proven. Loading any module on a
+production NAS can panic it. It does not survive a reboot, and a firmware update needs a fresh
+byte check and probably new offsets.
+
+Steps, each needing the owner's approval. Pick a window with no recording due.
+
+1. Reboot first: the kernel has been running since the oops.
+2. Copy evidence as in step 1 of the plan below, then
+   `insmod <build dir>/i915_ebfix.ko`. Expected: `i915_ebfix: active` in `dmesg`.
+   Gate: any other message or a new warning means `rmmod i915_ebfix` and stop.
+3. Run the bounded ffmpeg command from step 2 of the plan below, inside the Jellyfin container.
+   Then read `/sys/module/i915_ebfix/parameters/{hits,clamped}` and `dmesg`.
+   `clamped` above 0 with no oops is the proof. `hits` at 0 means the slow path was not taken
+   and the run proves nothing either way.
+4. Only after that, consider loading it at boot through the `qnap-driver-builder` boot script.
+
+Rollback: `rmmod i915_ebfix`, or reboot.
 
 ## Evidence and confidence
 
 Verified directly on **2026-11-29**:
 
 - **NAS, read-only:** `5.10.60-qnap #1`, built 2026-05-14 with GCC 4.9.2; QTS 5.2.9 build 20260514. The supplied `nas-ro system` wrapper was used.
-- **NAS, read-only:** i915 initialized and exposes its sysfs parameters, but appears in neither `lsmod` nor the module files found under `/lib/modules`; no `i915.ko` or useful `modinfo i915` output was found. This is strong operational evidence that i915 is **built into the kernel**, although `/proc/config.gz` is absent, so `CONFIG_DRM_I915=y` was not read directly.
+- **NAS, read-only:** i915 initialized and exposes its sysfs parameters, but appears in neither `lsmod` nor the module files found under `/lib/modules`; no `i915.ko` or useful `modinfo i915` output was found. This is strong operational evidence that i915 is **built into the kernel**, although `/proc/config.gz` is absent, so `CONFIG_DRM_I915=y` was not read directly. The TS-X51 config in QNAP's source confirms it (see above).
 - **NAS, read-only:** about 8 GB RAM, 4,062,732 KiB swap in use, swappiness 25. `modules_disabled=0`; kernel taint is 5313. Module-signing and `MODVERSIONS` configuration remain unknown.
 - **Userspace, read-only:** Debian 13 container, jellyfin-ffmpeg 8.1.3, libdrm 2.4.124. No container or FFmpeg setting was changed.
 - **Source:** curl downloaded the exact upstream v5.10.60, v5.10.272 and v5.10.273 `i915_gem_execbuffer.c`, the two fix patches, libdrm 2.4.124 `intel_bufmgr_gem.c`, and the 5.10.273 ChangeLog. Files were read/diffed only, never executed or built.
 - **Vendor pages:** the NAS reports model TS-251+. QNAP's [QTS 5.2.11.3683 build 20261114 release note](https://www.qnap.com/en-us/release-notes/qts/5.2.11.3683/20261114) lists the TS-251+; a text search of that page found no mention of i915 or a kernel fix. QNAP's [public GPL index](https://sourceforge.net/projects/qosgpl/files/QNAP%20NAS%20GPL%20Source/) shows QTS 5.2.3 as the newest 5.2.x source folder; no 5.2.9/20260514 or 5.2.11 source was listed when fetched.
 
-Still unverified: the actual QNAP source/binary diff, whether the failing submission used the command parser, whether the bug reproduces, and whether the patch cures this workload. Those require the vendor source or controlled tests; they are not inferred from the version string.
+Still unverified: QNAP's source for build 5.2.9 itself, whether the bug reproduces on demand, and whether the fix holds under this workload. Those need controlled tests.
 
 ## Root cause
 
@@ -51,9 +102,10 @@ This is an **invalid free past the initialized exec entries**, not evidence of a
 |---|---|
 | **Keep software transcoding / do nothing** | Lowest risk and the current recommendation. If the diagnosis is right, other GPU users on this kernel can reach the same cleanup path, so a run that succeeded does not show a workload is safe. Removing `/dev/dri` from workloads that do not need it prevents this ioctl path. It does not repair an already tainted kernel; schedule a normal reboot separately. |
 | **QTS update** | QTS 5.2.11.3683 (build 20261114) lists the TS-251+ and was built after Linux 5.10.273 was released, but its release note does not show a newer kernel or this backport. A version remaining `5.10.60-qnap` would not prove either presence or absence of a backport. Obtain exact GPL source or written vendor confirmation before treating an update as the fix. Any firmware update and reboot needs owner approval. |
+| **Runtime kprobe module** | Built, untested. No flash change, removable, gone after a reboot. See *Runtime fix* above. |
 | **Ask QNAP to backport** | Best kernel route. Supply the trace plus the two commit links above and request the one-line stable fix in a supported TS-X51 firmware, with corresponding GPL source/config. This avoids maintaining a private kernel. |
 | **Replace `i915.ko`** | **Not applicable:** i915 is operating as built-in code. Building another module cannot replace or unload the running built-in driver. The sibling `qnap-driver-builder` builds external modules with `make M=...`; it does not replace built-in code. Do not insmod a second i915. |
-| **Build a full QTS kernel** | Technically the direct patch location, but currently **no-go**: exact 5.2.9/20260514 GPL source is not publicly listed, `/proc/config.gz` is unavailable, and installation/recovery of QNAP's kernel and initramfs is not established here. The sibling toolchain may help only after exact source/config and a tested recovery path exist. Never substitute the older 5.2.3 source for a production build. |
+| **Build a full QTS kernel** | Possible from the 5.2.3 source, but that is older than the running 5.2.9 build, and QNAP's boot and recovery path is not established here. Not needed while the runtime fix is an option. |
 | **Userspace/softpin** | No FFmpeg switch disables this kernel cleanup. libdrm 2.4.124 supports caller-selected softpin offsets and converts relocations to pinned targets, but its `do_exec2()` simply submits the caller's flags; FFmpeg/i965 cannot be safely switched to `I915_EXEC_NO_RELOC` without a correct all-objects pinning design. A custom driver stack is not a low-risk workaround. |
 | **Avoid swap/memory pressure** | May reduce slow-path entry but cannot fix the cleanup. Do not `swapoff` on this host: about 4 GB is swapped out and RAM is already constrained. Even swappiness 0 is not a guarantee. Treat any such experiment as lab-only. |
 | **Software `yadif` + `hwupload` + `h264_vaapi`** | Still submits GPU work and is not established to avoid parser/relocation slow paths. It is a performance experiment for a lab, not a kernel-safety workaround. Full software `yadif` + `libx264`, without `/dev/dri`, is the safe alternative. |
@@ -118,9 +170,9 @@ Run once first. `timeout` exit 124/137 is a failure, not a pass. If an oops/hang
 
 Request QNAP's exact 5.2.9/20260514 GPL source/config and backport status, and check the same for 5.2.11. **Gate for firmware:** official model-compatible image, verified backport/source or an independently accepted firmware-maintenance reason, configuration/data backup, and a scheduled window. **Owner approval:** firmware installation and reboot. Expected after reboot: healthy home automation/recording and `uname -r` recorded; a version string alone is not fix verification. Rollback: only a vendor-supported firmware recovery/rollback procedure confirmed before installation.
 
-### 4. Custom kernel: blocked unless prerequisites change
+### 4. Custom kernel: not pursued
 
-Do not build/install yet. Required gates: exact QNAP GPL source/config, one-line patch applies with `patch --dry-run -p1`, full kernel build off the NAS, successful boot on a lab unit of the same model, and demonstrated recovery to stock firmware. Only then ask for explicit owner approval for production installation and reboot. Rollback must restore the saved stock kernel/initramfs using the already-tested procedure; otherwise this route remains no-go.
+Superseded by the runtime fix. A full kernel would need the exact source or an accepted version gap, and a demonstrated recovery to stock firmware.
 
 ### 5. Production validation only after a verified fix
 
