@@ -1,5 +1,9 @@
 # J1900 / Bay Trail VA-API: what works, and whether the transcoder can use it
 
+> **Do not enable this yet (2026-11-27).** The full GPU pipeline on a 1080i recording (VA-API
+> decode, `deinterlace_vaapi`, `h264_vaapi`) crashed the kernel's `i915` driver on its first run.
+> See [Benchmarks](#benchmarks). The diff below is a record of the design, not a recommendation.
+
 **Yes — with limits.** The camera-streaming tuning did **not** find a working VA-API path; it only noted the iGPU as the only realistic route and left it untested. The working path was found later in the Jellyfin tuning on **2026-11-13**: the Bay Trail iGPU encodes H.264 through the legacy **i965** driver, measured at **1.83× realtime** on a 1080p sample versus **0.43×** for `libx264 -preset veryfast` (about 4× faster). A live check on **2026-11-27** confirmed `vainfo` exposes H.264 decode **and** encode (`VAEntrypointEncSlice`), MPEG-2 decode+encode, VC-1/JPEG decode and VideoProc; `iHD` cannot initialise on this part.
 
 For the PVR it is a **fast, good-enough H.264 profile**, not a replacement for `preservation`. The Bay Trail Gen7 encoder is CQP/CBR-class, quality is below x264 at equal bitrate, it is 8-bit H.264 only (no HEVC), and it cannot produce true interlaced output — while the DVB source here is **1080i**, so it must deinterlace first. Keep `libx264 -preset slow -crf 15` for archival.
@@ -123,7 +127,28 @@ recording.
 
 ## Benchmarks
 
-<!-- BENCH -->
+2026-11-27, on the NAS: `jellyfin-ffmpeg` inside the Jellyfin container, `nice 19`, 30 s of a
+1080i DVB recording from the 300 s mark, recordings read only.
+
+| Test | Result |
+|---|---|
+| Software decode | 6.4 s, 4.7× realtime |
+| VA-API decode | 4.2 s, 7.1× realtime |
+| VA-API decode + `deinterlace_vaapi` + `h264_vaapi` (QP 20) | **Kernel oops**, ffmpeg hung |
+| Quality (SSIM) and size comparisons | Not run; the benchmark was stopped |
+
+The oops was a `stack segment` fault in `kfree`, called from `i915_gem_do_execbuffer` →
+`eb_relocate_parse_slow` (QTS kernel 5.10.60-qnap), in the ffmpeg filter thread. The process sat
+idle for about 28 hours until it was killed on 2026-11-29. It exited cleanly with no new kernel
+messages, and no reboot was needed. The GPU has not been used or tested since, and a reboot is
+the only way to be sure the kernel is clean after an oops.
+
+What is **not** known: whether it reproduces, and which step triggers it. It was not retried,
+because this host also runs production services. Jellyfin was set back to software transcoding.
+
+Separate finding: `transcode-pool.sh`, the script the container actually runs, adds no
+deinterlace filter. The default `preservation` profile therefore encodes interlaced sources
+without deinterlacing them.
 
 ## Sources
 
