@@ -11,6 +11,7 @@ once the original recording is gone and the link is verified as same-inode.
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -188,16 +189,34 @@ def dest_for_episode(lib, show_name: str, year: str, cand: dict) -> str:
     """Library path (relative to lib) for a matched episode."""
     showdir = showdir_name(show_name, year)
     s, e = int(cand.get("s") or 0), int(cand.get("e") or 0)
-    name = sanitize(cand.get("en_name") or cand.get("fi_name") or "Episode")
-    return f"Shows/{showdir}/Season {s:02d}/{showdir} - S{s:02d}E{e:02d} - {name}.mp4"
+    name = sanitize(cand.get("en_name") or cand.get("fi_name") or "")
+    tail = f" - {name}" if name else ""
+    return f"Shows/{showdir}/Season {s:02d}/{showdir} - S{s:02d}E{e:02d}{tail}.mp4"
 
 
 def score_candidates(text: str, candidates: List[dict]) -> List[Tuple[float, dict]]:
+    """Rank episodes by how much of the guide text they cover, WEIGHTED BY
+    RARITY. Plain coverage let a three-word filename fragment such as
+    "Bender saa kuulla" match whichever episode mentions Bender first: the
+    characters' names are in nearly every overview. A token's weight is its
+    inverse document frequency across this show's episodes, so a word every
+    episode shares counts for ~nothing and a distinctive one decides."""
+    def stems(t: str) -> set:
+        return {w[:5] for w in norm_tokens(t)}
+    docs = [stems(" ".join([c.get("fi_overview") or "", c.get("fi_name") or "",
+                            c.get("en_overview") or "", c.get("en_name") or ""]))
+            for c in candidates]
+    n = len(docs)
+    df: Dict[str, int] = {}
+    for d in docs:
+        for w in d:
+            df[w] = df.get(w, 0) + 1
+    want = stems(text)
+    weight = {w: math.log((n + 1) / (df.get(w, 0) + 1)) for w in want}
+    total = sum(weight.values())
     ranked = []
-    for cand in candidates:
-        score = max(sim(text, cand.get("fi_overview") or ""),
-                    sim(text, cand.get("fi_name") or ""),
-                    sim(text, cand.get("en_overview") or ""))
+    for cand, doc in zip(candidates, docs):
+        score = (sum(weight[w] for w in want if w in doc) / total) if total > 0 else 0.0
         ranked.append((score, cand))
     ranked.sort(key=lambda item: (-item[0], item[1].get("s") or 0, item[1].get("e") or 0))
     return ranked
@@ -212,6 +231,11 @@ def choose_episode(text: str, s: Optional[int], e: Optional[int],
         for cand in candidates:
             if cand.get("s") == s and cand.get("e") == e:
                 return cand, "numbered"
+        # THE BROADCASTER'S NUMBER OUTRANKS TMDB'S GAPS. Teknavi's season 32
+        # is not on TMDB, but the guide says S32E02: a guess from the text
+        # would be worse than the stated number, so keep it with no title.
+        return {"id": None, "s": s, "e": e, "fi_name": "", "en_name": ""}, \
+            "numbered (episode not on TMDB)"
     ranked = score_candidates(text, candidates)
     best, best_cand = ranked[0]
     second = ranked[1][0] if len(ranked) > 1 else 0.0
