@@ -142,3 +142,7 @@ if [ "$TRANSCODE_ENABLED" = "true" ]; then
 else
     echo "[$TS] [tvheadend postprocessor] SKIP transcode (disabled in config)"
 fi
+# Jellyfin NFO sidecars (episode + tvshow) from the DVR log, so the Shows
+# library labels the recording as an episode instead of guessing a movie.
+# Never fatal: a missing NFO only costs metadata.
+python3 /pvr/scripts/recording-nfo.py "$RESOLVED" 2>&1 | sed "s#^#[$TS] [tvheadend postprocessor] nfo: #" || true
