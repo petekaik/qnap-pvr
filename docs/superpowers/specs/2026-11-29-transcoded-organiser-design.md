@@ -101,3 +101,20 @@ mode that prints the plan without touching anything.
   Jellyfin "version".
 - The thresholds for "clearly ahead" start conservative and are tuned against
   the first dry run.
+
+## First live run (2026-11-30)
+
+It ran over the 113 transcoded files. The figures come from the organiser's
+own summary line: `linked=59 unchanged=0 duplicates=7 unmatched=47 pruned=48`.
+
+| Outcome | Files | What it means |
+|---|---|---|
+| Linked | 59 | Hardlinked into `media/library/Shows` under a TMDB episode |
+| Duplicates | 7 | A second recording of an episode already linked; kept in `media/library/.duplicates/` |
+| Unmatched | 47 | Left in place and listed in `media/library/.unmatched.log`, not guessed |
+| Pruned | 48 | Linked copies whose source recording TVH had already deleted; the library link keeps the file |
+
+Of the 47 unmatched, 40 were a defect in reading the model's reply, not
+real uncertainty. 25 were the model answering "none of these", and 15 were
+empty replies that had been cached. Fixed in `0270888`; the next hourly run
+asks those files again.
