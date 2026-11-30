@@ -352,8 +352,8 @@ bridge setup.
 
 ## Related projects
 
-- **DVB tuner drivers for QNAP:** https://github.com/petekaik/qnap-driver-builder: builds
-  the kernel modules and supplies the firmware that a QNAP host needs before
+- **DVB tuner drivers for QNAP:** [qnap-driver-builder](https://github.com/petekaik/qnap-driver-builder)
+  builds the kernel modules and supplies the firmware that a QNAP host needs before
   TVHeadend can see a tuner at all (some QNAP kernels ship no DVB drivers). That
   project owns the whole hardware side: drivers, firmware, `/dev/dvb` and
   keeping them loaded across reboots and QTS updates. This repository starts
