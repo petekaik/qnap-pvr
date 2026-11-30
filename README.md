@@ -24,7 +24,7 @@ An optional **tvhproxy** sidecar emulates an HDHomeRun tuner so Jellyfin
 and other HDHomeRun-aware clients (Plex, Channels, the HDHomeRun app) can
 discover TVHeadend over the LAN without Jellyfin acting as an intermediary.
 It is a fork of [chkuendig/tvhProxy](https://github.com/chkuendig/tvhProxy)
-with SSDP and SiliconDust binary discovery added — see
+with SSDP and SiliconDust binary discovery added; see
 [`tvhproxy/README.md`](./tvhproxy/README.md).
 
 ## Components
@@ -38,7 +38,7 @@ with SSDP and SiliconDust binary discovery added — see
 | `cc-extract`  | built from `cc-extract/` → `pvr-cc-extract:latest` | Extracts DVB subtitles to `.srt`, tails comskip's done-list |
 | `tvhproxy`    | built from `tvhproxy/` → `pvr-tvhproxy:latest` | HDHomeRun protocol emulation for client auto-discovery      |
 | `pvr-queue-exposer` | built from `pvr-queue-exposer/` → `pvr-queue-exposer:latest` | Read-only HTTP bridge for queue files, consumed by the TVH webui plugin (see [`BACKLOG.md`](./BACKLOG.md)) |
-| `pvr-base`     | built from `pvr-base/` → `pvr-base:latest`     | Shared base image — Debian + ffmpeg + python3 + cron. Not a service |
+| `pvr-base`     | built from `pvr-base/` → `pvr-base:latest`     | Shared base image: Debian + ffmpeg + python3 + cron. Not a service |
 
 The `pvr-base` image is not a running service. It exists only as the
 shared build cache layer so the specialised images (comskip / transcode /
@@ -48,8 +48,8 @@ build.
 TVHeadend, Jellyfin and tvhproxy get fixed IPs from a `macvlan` network
 (`eth1`). The worker containers communicate with TVHeadend via JSONL files
 in `${DATA}/comskip/queue/` and `${DATA}/transcoder/queue/`, both mounted
-into the TVH container. They run with `network_mode: none` — no network
-interface at all — so the queues are the only communication channel.
+into the TVH container. They run with `network_mode: none` (no network
+interface at all), so the queues are the only communication channel.
 cc-extract has no queue of its own; it tails comskip's done-list.
 
 ## Post-Processing webui (planned, not yet implemented)
@@ -57,7 +57,7 @@ cc-extract has no queue of its own; it tails comskip's done-list.
 [`BACKLOG.md`](./BACKLOG.md) tracks the plan to add a Post-Processing tab
 to TVH's Digital Video Recorder view, a Post-Processing panel to the Status
 view, a Settings entry for comskip/transcode configuration, and trigger/skip
-endpoints. It is paused while the rolled-back state is validated — see
+endpoints. It is paused while the rolled-back state is validated; see
 [`pvr-tvhd/README.md`](./pvr-tvhd/README.md) for what was rolled back and
 why.
 
@@ -95,7 +95,7 @@ image is not pre-built are built by Compose on the first `up`. See
 [`build.sh`](./build.sh) for `--no-cache` and other flags.
 
 Running TVHeadend and Jellyfin under `.env.example`'s placeholders is not
-enough on its own — the stack expects a real `DATA` directory tree, a
+enough on its own; the stack expects a real `DATA` directory tree, a
 `macvlan` network, and `/dev/dvb` present on the host. `.env.example` is
 the canonical, commented list of every variable the stack reads.
 
@@ -147,7 +147,7 @@ hook in `scripts/post-recording.sh`:
   sidecars alongside the new `.mp4`. Originals stay where they are.
 - **cc-extract** has no queue of its own. It tails comskip's done-list, so
   a recording reaches subtitle extraction only after commercial detection
-  has finished with it — a one-way dependency that keeps
+  has finished with it: a one-way dependency that keeps
   `post-recording.sh` unaware of cc-extract.
 
 Both pools use a `flock` lockfile to ensure only one instance runs at a
@@ -169,13 +169,13 @@ while the container was down would be silently dropped on restart.
 The comskip container's `entrypoint.sh` therefore runs three
 subcommands on every start:
 
-1. `drain` — reads the whole queue once, processes every line,
+1. `drain`: reads the whole queue once, processes every line,
    empties the queue file.
-2. `prune-done` — drops entries from `comskip-queue.done` whose
+2. `prune-done`: drops entries from `comskip-queue.done` whose
    source `.ts` no longer exists on disk. Keeps the done-list from
    growing forever when you delete recordings in TVH, and lets a
    later recording that reuses the same path be re-processed.
-3. `watch` — runs the `tail -F` loop in the background.
+3. `watch`: runs the `tail -F` loop in the background.
 
 So the container restart sequence is: catch up on whatever was
 queued → forget about deleted recordings → start watching for new
@@ -186,22 +186,22 @@ plus one extra step for the failure mode the drain's
 `cp queue tmp; : > queue` design introduces. Its `entrypoint.sh`
 runs three subcommands on every start:
 
-1. `recover-orphaned-tmp` — if a previous run died mid-flight
+1. `recover-orphaned-tmp`: if a previous run died mid-flight
    (FFmpeg SIGKILL, host reboot, OOM kill, NAS crash), the
    drain step left `transcode-queue.jsonl.tmp` on disk with
    untouched lines. This appends them back to the queue and
    removes the tmp. Without this, those lines would sit on
    disk forever and a human would have to manually move the
    tmp back into the queue.
-2. `prune-done` — drops entries from `transcode-queue.done`
+2. `prune-done`: drops entries from `transcode-queue.done`
    whose source no longer exists. Same rationale as comskip's.
-3. `run` — drains whatever is already queued, including any
+3. `run`: drains whatever is already queued, including any
    lines recovered in step 1.
 
 The cron tick installs a scheduled `run` (no recover, no prune)
 so the done-list is cleaned only at container boundaries, not
-in the middle of a busy day. So a container restart — or even
-a hard crash mid-transcode — never loses queued work, and the
+in the middle of a busy day. So a container restart (or even
+a hard crash mid-transcode) never loses queued work, and the
 done-list does not grow forever as recordings are deleted in
 TVH.
 
@@ -224,7 +224,7 @@ data flow live in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md).
 
 Architecture diagrams in this repository use
 [Mermaid](https://mermaid.js.org/) embedded directly in Markdown
-files. GitHub renders Mermaid natively — open `docs/ARCHITECTURE.md`
+files. GitHub renders Mermaid natively; open `docs/ARCHITECTURE.md`
 on the GitHub web UI and the C4 container diagram, the build-time
 layering diagram, and the recording-and-post-processing sequence
 diagram will draw automatically. No extra tooling, no PNG artefacts
@@ -245,7 +245,7 @@ and risk dropping frames. A sidecar container lets the host schedule
 comskip at its own pace (real-time, `nice 19`), and keeps the detection
 phase completely independent of the recording phase.
 
-Comskip is single-threaded by design — adding workers does not make it
+Comskip is single-threaded by design; adding workers does not make it
 faster because the binary does not parallelise, and two concurrent
 runs on the same `.ts` only thrash disk I/O.
 
@@ -263,14 +263,14 @@ in the default `compose.yml`).
 
 The `transcode` container selects a profile per queue line:
 
-  - `preservation` (default) — visually lossless libx264 (CRF 15,
+  - `preservation` (default): visually lossless libx264 (CRF 15,
     `preset=slow`, `tune=film`), `audio.codec=copy` preserves every
     audio track bit-for-bit (DD 5.1 stays DD 5.1), subtitle copy
     with bitmap-aware fallback.
-  - `high_quality` — same as before refactor; CRF 18 libx264 with
+  - `high_quality`: same as before refactor; CRF 18 libx264 with
     audio re-encoded to AAC 2.0.
-  - `web_720p` — 720p, veryfast preset, CRF 28. Sized for mobile clients.
-  - `passthrough` — zero-encode TS→MP4 remux. Fastest path, identical
+  - `web_720p`: 720p, veryfast preset, CRF 28. Sized for mobile clients.
+  - `passthrough`: zero-encode TS→MP4 remux. Fastest path, identical
     decoded video/audio.
 
 See [`docs/PROFILES.md`](./docs/PROFILES.md) for per-field guidance
@@ -295,7 +295,7 @@ and the dvb_teletext/dvb_subtitle handling rules.
   can read it when generating NFO files.
 
 Log rotation for host-side files is configured in
-`/etc/logrotate.d/pvr` on the host (not in this repo — install once via
+`/etc/logrotate.d/pvr` on the host (not in this repo; install once via
 your host's package manager or write the snippet manually).
 
 ## Network
@@ -313,8 +313,8 @@ your host's package manager or write the snippet manually).
 
 TVHeadend, Jellyfin and tvhproxy attach to a `macvlan` network (`eth1`) so
 they get fixed LAN IPs visible to clients on the home network. The worker
-containers (comskip, transcode, cc-extract) run with `network_mode: none`
-— they have no network interface at all, and reach the outside world only
+containers (comskip, transcode, cc-extract) run with `network_mode: none`:
+they have no network interface at all, and reach the outside world only
 as files mounted from `${DATA}`. Communication between TVH and the workers
 happens entirely through those shared filesystem queues
 (`${DATA}/comskip/queue/` and `${DATA}/transcoder/queue/`); no container
@@ -339,7 +339,7 @@ bridge setup.
   permission is scoped to that single service.
 - `tvh-healthcheck.sh` is mounted read-only and probes only `/dev/dvb`,
   never the application config.
-- Comskip, transcode and cc-extract run with `network_mode: none` — they
+- Comskip, transcode and cc-extract run with `network_mode: none`; they
   have no network interface at all, so a vulnerability in FFmpeg's demuxer,
   in comskip's commercial-detection code, or in CCExtractor cannot reach
   the LAN, the Jellyfin admin API, or the QNAP management UI.
@@ -347,37 +347,37 @@ bridge setup.
   and are passed into the container as environment variables; the
   matching TVH account is IP-allowlisted to the LAN, so the password alone
   is not sufficient from an off-network host. Those TVH account files
-  (`tvhproxy/etc/`, `tvhproxy/passwd/`) are gitignored — they carry the
+  (`tvhproxy/etc/`, `tvhproxy/passwd/`) are gitignored; they carry the
   credential and the allow-list, and are host state rather than source.
 
 ## Related projects
 
-- **DVB tuner drivers for QNAP:** https://github.com/petekaik/qnap-driver-builder — builds
+- **DVB tuner drivers for QNAP:** https://github.com/petekaik/qnap-driver-builder: builds
   the kernel modules and supplies the firmware that a QNAP host needs before
   TVHeadend can see a tuner at all (some QNAP kernels ship no DVB drivers). That
   project owns the whole hardware side: drivers, firmware, `/dev/dvb` and
   keeping them loaded across reboots and QTS updates. This repository starts
-  where it ends — at the device nodes already existing.
+  where it ends: at the device nodes already existing.
 
 This stack is built on other people's work:
 
-- **[TVHeadend](https://github.com/tvheadend/tvheadend)** — the recorder. This
+- **[TVHeadend](https://github.com/tvheadend/tvheadend)**: the recorder. This
   repository uses the
   [LinuxServer.io image](https://github.com/linuxserver/docker-tvheadend); the
   paused fork is documented in [`pvr-tvhd/`](./pvr-tvhd/README.md).
-- **[tvhProxy](https://github.com/chkuendig/tvhProxy)** — HDHomeRun protocol
+- **[tvhProxy](https://github.com/chkuendig/tvhProxy)**: HDHomeRun protocol
   emulation, vendored into [`tvhproxy/`](./tvhproxy/README.md) with SSDP and
   SiliconDust binary discovery added. The
   [jkaberg fork](https://github.com/jkaberg/tvhProxy) is the more active
   ancestor of the two upstreams.
-- **[Jellyfin](https://github.com/jellyfin/jellyfin)** — media server and
+- **[Jellyfin](https://github.com/jellyfin/jellyfin)**: media server and
   playback client.
-- **[Comskip](https://github.com/erikkaashoek/Comskip)** — commercial
+- **[Comskip](https://github.com/erikkaashoek/Comskip)**: commercial
   detection.
-- **[CCExtractor](https://github.com/CCExtractor/ccextractor)** — DVB subtitle
+- **[CCExtractor](https://github.com/CCExtractor/ccextractor)**: DVB subtitle
   extraction.
 - **[iptv-org/epg](https://github.com/iptv-org/epg)** and
-  **[WebGrab+Plus](https://github.com/WebGrabPlus)** — EPG grabbers, wired up
+  **[WebGrab+Plus](https://github.com/WebGrabPlus)**: EPG grabbers, wired up
   under [`examples/`](./examples/README.md).
 
 ## Documentation hygiene
@@ -405,8 +405,8 @@ before committing. The principle is: a reader of this repo who
 is *not* the author should learn nothing about the author's specific
 network, disk layout, hardware vendor or firmware revision.
 
-Operator-only values — actual IP addresses, host paths, credentials,
-SSH ports, DDNS names — belong in the operator's private
+Operator-only values (actual IP addresses, host paths, credentials,
+SSH ports, DDNS names) belong in the operator's private
 configuration (`docker-compose.override.yml`, `.env`, host scripts)
 and never in this repo.
 

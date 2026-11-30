@@ -1,11 +1,11 @@
 # Licensed under the MIT license
 # http://opensource.org/licenses/mit-license.php
 
-# Copyright 2005, Tim Potter <tpot@samba.org>
+# Copyright 2005, Tim Potter <tpot@samba.org>  # check-allow: upstream copyright
 # Copyright 2006 John-Mark Gurney <gurney_j@resnet.uroegon.edu>
 # Copyright (C) 2006 Fluendo, S.A. (www.fluendo.com).
-# Copyright 2006,2007,2008,2009 Frank Scholz <coherence@beebits.net>
-# Copyright 2016 Erwan Martin <public@fzwte.net>
+# Copyright 2006,2007,2008,2009 Frank Scholz <coherence@beebits.net>  # check-allow: upstream copyright
+# Copyright 2016 Erwan Martin <public@fzwte.net>  # check-allow: upstream copyright
 #
 # Implementation of a SSDP server.
 #
