@@ -390,6 +390,8 @@ def make_llm(api_key: str, model: str, cache_root: Path, show_id,
         except (TypeError, ValueError):
             return None, "unreadable confidence"
         choice = answer.get("choice")
+        if choice is None:
+            return None, f"model: none of the candidates ({confidence:.2f})"
         try:
             choice = int(choice)
         except (TypeError, ValueError):
@@ -417,7 +419,7 @@ def make_llm(api_key: str, model: str, cache_root: Path, show_id,
                 f"en: {(cand.get('en_name') or '')[:300]} / "
                 f"{(cand.get('en_overview') or '')[:300]}")
         payload = json.dumps({
-            "model": model, "temperature": 0, "max_tokens": 2000,
+            "model": model, "temperature": 0, "max_tokens": 4000,
             "messages": [
                 {"role": "system",
                  "content": 'You match a Finnish TV guide text to one TMDB episode '
@@ -450,6 +452,11 @@ def make_llm(api_key: str, model: str, cache_root: Path, show_id,
                 answer = json.loads(found.group(0))
             except ValueError:
                 answer = {}
+        # ONLY A REAL ANSWER IS CACHED. An empty reply (a rate-limited free
+        # model, or a reasoning model that spent its budget before answering)
+        # was cached as {} and would never have been asked again.
+        if "confidence" not in answer:
+            return None, "model gave no answer (will retry next run)"
         cache[sha] = answer
         save()
         return judge(answer, ranked)
