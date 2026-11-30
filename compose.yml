@@ -470,7 +470,7 @@ networks:
     enable_ipv6: true  # 2026-11-30, Docker auto-allocates a ULA /64
     ipam:
       config:
-        - subnet: 172.25.0.0/16  # secretscan:ignore (compose-internal network, not a host address)
+        - subnet: 172.25.0.0/16  # secretscan:ignore check-allow (compose-internal network, not a host address)
   eth1:
     external: true
     name: eth1
