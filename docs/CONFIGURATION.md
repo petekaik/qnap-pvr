@@ -167,8 +167,11 @@ parts are worth tuning for Finnish DVB-T broadcasts:
   detect the broadcaster's logo during commercial breaks. If it
   over- or under-detects on a particular channel, override the
   `tune_*` values for that channel.
-- `edl_skip_field` — set to `2` (skip non-key frames) for smoother
-  Jellyfin playback.
+- `edl_skip_field` — set to `3`. It is the third column of each `.edl`
+  line, and the Jellyfin plugin
+  [EdlToMediaSegments](https://github.com/VTRunner/EdlToMediaSegments)
+  reads it as the segment type: `3` is Commercial. With `2`, the old
+  value, every break was imported as Recap.
 
 Do not edit `output_edl`. It is always on. Without it Comskip would
 not write a `.edl` and Jellyfin would have nothing to skip against.

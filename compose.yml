@@ -1,6 +1,11 @@
 services:
 
   tvheadend:
+    # IPv6 (ULA via SLAAC), 2026-11-30: eth1 macvlan has EnableIPv6=false, so re-enable per container.
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: "0"
+      net.ipv6.conf.default.disable_ipv6: "0"
+      net.ipv6.conf.eth0.disable_ipv6: "0"
     # Stock lscr.io/linuxserver/tvheadend image. The qnap-pvr
     # fork (pvr-tvheadend:latest, see pvr-tvhd/Dockerfile) was
     # paused on 2026-07-01 after the postproc-webui C-tier
@@ -169,6 +174,11 @@ services:
     network_mode: none
 
   jellyfin:
+    # IPv6 (ULA via SLAAC), 2026-11-30: eth1 macvlan has EnableIPv6=false, so re-enable per container.
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: "0"
+      net.ipv6.conf.default.disable_ipv6: "0"
+      net.ipv6.conf.eth0.disable_ipv6: "0"
     image: jellyfin/jellyfin:latest
     container_name: jellyfin
     hostname: jellyfin
@@ -191,6 +201,7 @@ services:
       - ${DATA}/jellyfin/cache:/cache
       - ${DATA}/media/recordings:/recordings
       - ${DATA}/media/transcoded:/media/transcoded
+      - ${DATA}/media/library:/media/library:ro
       - ${DATA}/media/tv:/tv
     devices:
       - /dev/dri:/dev/dri
@@ -298,6 +309,38 @@ services:
   # When the plan at ~/.hermes/plans/postproc-webui.md is
   # executed, this service will gain a small in-TVH reverse
   # proxy, and the macvlan connection will be dropped.
+  # organiser -- identifies each transcoded MP4 through TMDB (and, for close
+  # calls only, a free OpenRouter model) and HARDLINKS it into
+  # media/library/{Shows,Movies} under the names Jellyfin expects. The
+  # worker's own output in media/transcoded is never moved: the CuBox worker
+  # treats a recording as done by that file existing. A hardlink cannot cross
+  # two bind mounts, so media/ is mounted once. Design:
+  # docs/superpowers/specs/2026-11-29-transcoded-organiser-design.md
+  organiser:
+    image: python:3.12-alpine
+    container_name: organiser
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      - TZ=${TZ}
+      - TMDB_API_KEY=${TMDB_API_KEY:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - SRC=/media/transcoded
+      - REC=/media/recordings
+      - LIB=/media/library
+      - DVR_LOG=/config/dvr/log
+      - CACHE=/cache
+    volumes:
+      - ${DATA}/media:/media
+      - ${DATA}/tvheadend/config/dvr/log:/config/dvr/log:ro
+      - ${DATA}/organiser:/app:ro
+      - ${DATA}/organiser/cache:/cache
+    command: ["sh", "-c", "while true; do python3 /app/organise.py; sleep 3600; done"]
+
   pvr-queue-exposer:
     image: pvr-queue-exposer:latest
     pull_policy: build
@@ -346,6 +389,11 @@ services:
       start_period: 30s
 
   tvhproxy:
+    # IPv6 (ULA via SLAAC), 2026-11-30: eth1 macvlan has EnableIPv6=false, so re-enable per container.
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: "0"
+      net.ipv6.conf.default.disable_ipv6: "0"
+      net.ipv6.conf.eth0.disable_ipv6: "0"
     # TVH → HDHomeRun-protokollaemulaattori. Perustuu chkuendig/
     # tvhProxy-forkkiin (aktiivisin fork jkabergin arkistoidusta
     # alkuperäisestä). Kuuntelee HDHomeRun-protokollaa portissa 5004
@@ -414,12 +462,15 @@ services:
       start_period: 20s
 
 networks:
+  default:
+    enable_ipv6: true  # pvr_default (organiser), 2026-11-30
   pvr_internal:
     name: pvr_internal
     internal: true
+    enable_ipv6: true  # 2026-11-30, Docker auto-allocates a ULA /64
     ipam:
       config:
-        - subnet: 172.25.0.0/16  # secretscan:ignore (compose-internal network, not a host address)
+        - subnet: 172.25.0.0/16  # secretscan:ignore check-allow (compose-internal network, not a host address)
   eth1:
     external: true
     name: eth1
