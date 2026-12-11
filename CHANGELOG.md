@@ -1,5 +1,7 @@
 # Changelog
 
+Newest first.
+
 ## Unreleased
 
-- `docs/J1900-GPU-FIX-PLAN.md`, `docs/J1900-oops-trace.md`, `docs/J1900-VAAPI.md`: why hardware transcoding crashed the J1900 NAS on 27 Nov and how the runtime fix in qnap-driver-builder (`i915-ebfix`) brought it back. (#1)
+- Docs on the J1900 GPU crash of 2026-11-27: the decoded `i915` oops, its root cause, and the runtime fix that re-enabled Jellyfin hardware transcoding (the module lives in qnap-driver-builder). (#1)
